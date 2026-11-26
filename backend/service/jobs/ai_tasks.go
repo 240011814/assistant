@@ -6,6 +6,7 @@ import (
 	"log"
 
 	"backend/model"
+	"backend/service/learning"
 )
 
 // registerAITasks AI 相关定时任务: 定时 Agent/编排任务、用户画像抽取、RSS 订阅刷新
@@ -31,6 +32,25 @@ func registerAITasks(d *Deps) {
 				return fmt.Errorf("全部 %d 个订阅源抓取失败", sources)
 			}
 			log.Printf("[rss.refresh_all] 源 %d, 新增 %d 条, 失败 %d", sources, inserted, failed)
+			return nil
+		})
+
+		// RSS 条目保留上限清理 (种子任务: 每日 4:30, 单个订阅源最多保留 2000 条, 超出的旧条目删除)
+		d.JobScheduler.RegisterTask("rss.cleanup_items", "清理 RSS 条目: 单个订阅源最多保留 limit 条 (默认 2000, 超出的旧条目删除)", json.RawMessage(`{"limit":2000}`), func(_ *model.JobDefinition, params json.RawMessage) error {
+			limit := learning.RSSItemRetentionDefault
+			if len(params) > 0 {
+				var cfg struct {
+					Limit int `json:"limit"`
+				}
+				if err := json.Unmarshal(params, &cfg); err == nil && cfg.Limit > 0 {
+					limit = cfg.Limit
+				}
+			}
+			sources, deleted, err := d.RSS.TrimItems(limit)
+			if err != nil {
+				return err
+			}
+			log.Printf("[rss.cleanup_items] %d 个源超出上限, 删除 %d 条 (上限 %d)", sources, deleted, limit)
 			return nil
 		})
 	}
