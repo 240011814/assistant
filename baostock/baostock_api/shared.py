@@ -208,6 +208,28 @@ def _close_socket() -> None:
         logging.error("close baostock socket failed: %s", error)
 
 
+# SDK SocketUtil.connect 的 except 会吞掉建连异常只 print 一句"服务器连接失败",
+# 还把未连接的 socket 塞进 context.default_socket, 后续 sendall 抛 Broken pipe,
+# 真实原因(DNS 解析失败/Connection refused)完全被掩盖成"瞬时断连"。
+# 这里替换 connect: 失败即记录真实异常并抛出, 不留死 socket, 让重试日志带上根因。
+def _patched_connect(self: Any, api_key: str) -> None:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if api_key.startswith("bs-"):
+        host, port = bs_cons.BAOSTOCK_VIP_SERVER_IP, bs_cons.BAOSTOCK_SERVER_PORT
+    else:
+        host, port = bs_cons.BAOSTOCK_SERVER_IP, bs_cons.BAOSTOCK_SERVER_PORT
+    try:
+        sock.connect((host, port))
+    except Exception as error:
+        sock.close()
+        logging.error("baostock connect %s:%s failed: %s", host, port, error)
+        raise
+    setattr(bs_context, "default_socket", sock)
+
+
+bs_socketutil.SocketUtil.connect = _patched_connect
+
+
 def _patched_login() -> Any:
     global _logged_in, _login_result
     # 调用方(endpoint)已持有 baostock_lock, RLock 可重入; 独立调用时也能自我串行化
