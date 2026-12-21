@@ -1,9 +1,9 @@
 # 版本与 .venv 实装环境一致 (pip freeze 2026-09), 代码直接 import 的依赖一并固定
-akshare==1.19.1
+akshare==1.20.82
 baostock==0.9.4
-fastapi==0.159.1
-starlette==1.9.0
-pydantic==2.14.1
-pandas==3.0.6
-uvicorn==0.54.0
+fastapi==0.168.3
+starlette==1.11.2
+pydantic==2.14.4
+pandas==3.1.2
+uvicorn==0.58.0
 ortools==9.15.6755
