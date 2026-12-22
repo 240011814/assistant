@@ -55,10 +55,12 @@ from baostock_api.shared import (
     DAILY_LIMIT,
     HOST,
     PORT,
+    SLOW_QUERY_SEND_DEADLINE_SECONDS,
     BaostockQueryError,
     DailyLimitExceeded,
     force_disconnect,
     make_error_payload,
+    send_msg_deadline,
     usage_counter,
 )
 # 切割优化精确求解 (cut_api: 一维列生成 / 二维 CP-SAT; 供 Go 后端「精确模式」调用, 失败由 Go 侧回退内置算法)
@@ -195,7 +197,12 @@ def _handle_query(request: Request, endpoint: Any, path: str) -> JSONResponse:
 
     started = time.monotonic()
     try:
-        payload = _execute_with_retry(endpoint, query)
+        if path == "/query_daily_history_k_astock":
+            # 全市场按日查询服务端生成慢, 单独给 5 分钟; 其他接口仍用 60s 兜底
+            with send_msg_deadline(SLOW_QUERY_SEND_DEADLINE_SECONDS):
+                payload = _execute_with_retry(endpoint, query)
+        else:
+            payload = _execute_with_retry(endpoint, query)
     except ValueError as error:
         return JSONResponse(
             status_code=HTTPStatus.BAD_REQUEST,

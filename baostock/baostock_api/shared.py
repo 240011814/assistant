@@ -8,6 +8,7 @@ import socket
 import threading
 import time
 import zlib
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -295,8 +296,31 @@ bs.logout = _patched_logout
 # 这里替换为带 EOF 检测 + 总超时上限的版本, 并把异常抛出(而非 SDK 那样静默返回 None),
 # 让 _execute_with_retry 能感知瞬时断连并 force_disconnect 后重试。
 SEND_MSG_DEADLINE_SECONDS = 60
+SLOW_QUERY_SEND_DEADLINE_SECONDS = 300
 _RECV_CHUNK = 8192
 _MESSAGE_END = b"<![CDATA[]]>\n"
+_send_deadline_override = threading.local()
+
+
+@contextmanager
+def send_msg_deadline(seconds: int):
+    """为当前请求线程覆盖单条 baostock 响应等待上限, 不影响其他并发请求"""
+    previous = getattr(_send_deadline_override, "seconds", None)
+    _send_deadline_override.seconds = seconds
+    try:
+        yield
+    finally:
+        if previous is None:
+            try:
+                delattr(_send_deadline_override, "seconds")
+            except AttributeError:
+                pass
+        else:
+            _send_deadline_override.seconds = previous
+
+
+def _current_send_deadline() -> int:
+    return getattr(_send_deadline_override, "seconds", SEND_MSG_DEADLINE_SECONDS)
 
 
 def _patched_send_msg(msg: str) -> str:
@@ -309,7 +333,7 @@ def _patched_send_msg(msg: str) -> str:
         default_socket.sendall(bytes(msg + "\n", encoding="utf-8"))
 
         receive = b""
-        deadline = time.monotonic() + SEND_MSG_DEADLINE_SECONDS
+        deadline = time.monotonic() + _current_send_deadline()
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
